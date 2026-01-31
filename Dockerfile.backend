@@ -1,0 +1,35 @@
+# Backend Dockerfile for AI Financial Modeler
+# Node.js + Express + LangGraph development environment with hot-reload
+
+FROM node:18-alpine
+
+# Set working directory
+WORKDIR /app
+
+# Install dependencies for health checks and development
+RUN apk add --no-cache \
+    curl \
+    openssl
+
+# Copy package files
+COPY package*.json ./
+
+# Install dependencies
+RUN npm ci
+
+# Copy source code
+COPY . .
+
+# Create logs directory
+RUN mkdir -p /app/logs
+
+# Generate SSL certificates if they don't exist
+RUN if [ ! -f ./certs/localhost.pem ]; then \
+    npm run generate-certs; \
+    fi
+
+# Expose backend server port
+EXPOSE 3001
+
+# Start backend with nodemon for hot-reload
+CMD ["npm", "run", "dev:backend"]

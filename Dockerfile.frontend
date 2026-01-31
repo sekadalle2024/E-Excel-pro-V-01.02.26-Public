@@ -1,0 +1,32 @@
+# Frontend Dockerfile for AI Financial Modeler
+# React + Vite development environment with hot-reload support
+
+FROM node:18-alpine
+
+# Set working directory
+WORKDIR /app
+
+# Install dependencies for HTTPS and development
+RUN apk add --no-cache \
+    curl \
+    openssl
+
+# Copy package files
+COPY package*.json ./
+
+# Install dependencies
+RUN npm ci
+
+# Copy source code
+COPY . .
+
+# Generate SSL certificates if they don't exist
+RUN if [ ! -f ./certs/localhost.pem ]; then \
+    npm run generate-certs; \
+    fi
+
+# Expose Vite dev server port
+EXPOSE 3000
+
+# Start Vite dev server with hot-reload
+CMD ["npm", "run", "dev:frontend"]

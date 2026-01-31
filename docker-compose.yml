@@ -1,0 +1,127 @@
+version: '3.8'
+
+services:
+  # Frontend - React Taskpane with Vite
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: ai-financial-modeler-frontend
+    ports:
+      - "3000:3000"
+    volumes:
+      # Mount source code for hot-reload
+      - ./src/taskpane:/app/src/taskpane
+      - ./src/shared:/app/src/shared
+      - ./vite.config.ts:/app/vite.config.ts
+      - ./tsconfig.frontend.json:/app/tsconfig.frontend.json
+      - ./certs:/app/certs
+      # Prevent node_modules from being overwritten
+      - /app/node_modules
+    environment:
+      - NODE_ENV=development
+      - VITE_API_URL=https://backend:3001
+      - VITE_WS_URL=wss://backend:3001
+      - HOT_RELOAD=true
+    networks:
+      - ai-financial-modeler-network
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "https://localhost:3000"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Backend - Express + LangGraph
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    container_name: ai-financial-modeler-backend
+    ports:
+      - "3001:3001"
+    volumes:
+      # Mount source code for hot-reload
+      - ./src/server:/app/src/server
+      - ./src/shared:/app/src/shared
+      - ./tsconfig.backend.json:/app/tsconfig.backend.json
+      - ./logs:/app/logs
+      - ./certs:/app/certs
+      # Prevent node_modules from being overwritten
+      - /app/node_modules
+    environment:
+      - NODE_ENV=development
+      - PORT=3001
+      - REDIS_URL=redis://redis:6379
+      - REDIS_PASSWORD=${REDIS_PASSWORD:-}
+      - REDIS_DB=${REDIS_DB:-0}
+      - GOOGLE_AI_KEY_1=${GOOGLE_AI_KEY_1}
+      - GOOGLE_AI_KEY_2=${GOOGLE_AI_KEY_2}
+      - GOOGLE_AI_KEY_3=${GOOGLE_AI_KEY_3}
+      - GOOGLE_AI_KEY_4=${GOOGLE_AI_KEY_4}
+      - GOOGLE_AI_KEY_5=${GOOGLE_AI_KEY_5}
+      - GOOGLE_AI_KEY_6=${GOOGLE_AI_KEY_6}
+      - GOOGLE_AI_KEY_7=${GOOGLE_AI_KEY_7}
+      - GOOGLE_AI_KEY_8=${GOOGLE_AI_KEY_8}
+      - JWT_SECRET=${JWT_SECRET}
+      - JWT_EXPIRATION=${JWT_EXPIRATION:-24h}
+      - RATE_LIMIT_MAX_REQUESTS=${RATE_LIMIT_MAX_REQUESTS:-100}
+      - RATE_LIMIT_WINDOW_MS=${RATE_LIMIT_WINDOW_MS:-60000}
+      - CORS_ORIGIN=${CORS_ORIGIN:-https://localhost:3000}
+      - LOG_LEVEL=${LOG_LEVEL:-debug}
+      - LOG_FILE_PATH=/app/logs/app.log
+      - CACHE_LLM_RESPONSE_TTL=${CACHE_LLM_RESPONSE_TTL:-3600}
+      - CACHE_VALIDATION_TTL=${CACHE_VALIDATION_TTL:-86400}
+      - CACHE_SESSION_TTL=${CACHE_SESSION_TTL:-1800}
+      - ENABLE_PERFORMANCE_MONITORING=${ENABLE_PERFORMANCE_MONITORING:-true}
+      - LANGGRAPH_LATENCY_THRESHOLD=${LANGGRAPH_LATENCY_THRESHOLD:-2000}
+      - EXCEL_EXECUTION_THRESHOLD=${EXCEL_EXECUTION_THRESHOLD:-500}
+      - WEBSOCKET_LATENCY_THRESHOLD=${WEBSOCKET_LATENCY_THRESHOLD:-100}
+      - CSP_ENABLED=${CSP_ENABLED:-true}
+      - HELMET_ENABLED=${HELMET_ENABLED:-true}
+    networks:
+      - ai-financial-modeler-network
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3001/api/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Redis - Cache and Session Storage
+  redis:
+    image: redis:7-alpine
+    container_name: ai-financial-modeler-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      # Persist Redis data
+      - redis-data:/data
+    command: >
+      redis-server
+      --appendonly yes
+      --appendfsync everysec
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+    networks:
+      - ai-financial-modeler-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+networks:
+  ai-financial-modeler-network:
+    driver: bridge
+
+volumes:
+  redis-data:
+    driver: local
