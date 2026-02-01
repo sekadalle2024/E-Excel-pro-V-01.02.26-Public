@@ -35,28 +35,33 @@ export class CacheService {
   private readonly VALIDATION_PREFIX = 'validation:';
   private readonly SESSION_PREFIX = 'session:';
 
-  constructor(redisUrl?: string) {
-    const url = redisUrl || process.env.REDIS_URL || 'redis://localhost:6379';
-    
-    this.redis = new Redis(url, {
-      retryStrategy: (times: number) => {
-        const delay = Math.min(times * 50, 2000);
-        return delay;
-      },
-      maxRetriesPerRequest: 3,
-      enableReadyCheck: true,
-      lazyConnect: false,
-    });
+  constructor(redisUrlOrInstance?: string | Redis) {
+    // Allow passing Redis instance directly for testing
+    if (redisUrlOrInstance instanceof Redis) {
+      this.redis = redisUrlOrInstance;
+    } else {
+      const url = redisUrlOrInstance || process.env.REDIS_URL || 'redis://localhost:6379';
+      
+      this.redis = new Redis(url, {
+        retryStrategy: (times: number) => {
+          const delay = Math.min(times * 50, 2000);
+          return delay;
+        },
+        maxRetriesPerRequest: 3,
+        enableReadyCheck: true,
+        lazyConnect: false,
+      });
 
-    this.redis.on('error', (error) => {
-      console.error('Redis connection error:', error);
-    });
+      this.redis.on('error', (error) => {
+        console.error('Redis connection error:', error);
+      });
 
-    this.redis.on('connect', () => {
-      if (process.env.NODE_ENV !== 'test') {
-        console.info('Redis connected successfully');
-      }
-    });
+      this.redis.on('connect', () => {
+        if (process.env.NODE_ENV !== 'test') {
+          console.info('Redis connected successfully');
+        }
+      });
+    }
   }
 
   /**
@@ -84,16 +89,22 @@ export class CacheService {
    * Cache LLM response with 1-hour TTL
    * @param prompt - The prompt used to generate the response
    * @param response - The LLM response to cache
-   * @param options - Optional cache options
+   * @param ttlOrOptions - TTL in seconds or cache options
    */
   public async cacheResponse(
     prompt: string,
     response: string,
-    options?: CacheOptions
+    ttlOrOptions?: number | CacheOptions
   ): Promise<void> {
     try {
       const key = this.generateLLMKey(prompt);
-      const ttl = options?.ttl || this.LLM_CACHE_TTL;
+      let ttl: number;
+      
+      if (typeof ttlOrOptions === 'number') {
+        ttl = ttlOrOptions;
+      } else {
+        ttl = ttlOrOptions?.ttl || this.LLM_CACHE_TTL;
+      }
       
       await this.redis.setex(key, ttl, response);
       
@@ -159,6 +170,59 @@ export class CacheService {
       }
     } catch (error) {
       console.error('Error caching validation:', error);
+    }
+  }
+
+  /**
+   * Get cached validation result by code hash
+   * @param codeHash - The hash of the code
+   * @returns Promise<any | null> - Cached validation result or null
+   */
+  public async getCachedValidationResult(codeHash: string): Promise<any | null> {
+    try {
+      const key = `${this.VALIDATION_PREFIX}${codeHash}`;
+      const cached = await this.redis.get(key);
+      
+      if (cached) {
+        if (process.env.NODE_ENV !== 'test') {
+          console.debug('Cache hit for validation result by hash', { codeHash: codeHash.slice(0, 16) });
+        }
+        return JSON.parse(cached);
+      }
+      
+      return null;
+    } catch (error) {
+      console.error('Error getting cached validation result:', error);
+      return null;
+    }
+  }
+
+  /**
+   * Cache validation result by code hash
+   * @param codeHash - The hash of the code
+   * @param validationResult - The validation result to cache
+   * @param options - Optional cache options
+   */
+  public async cacheValidationResult(
+    codeHash: string,
+    validationResult: any,
+    options?: CacheOptions
+  ): Promise<void> {
+    try {
+      const key = `${this.VALIDATION_PREFIX}${codeHash}`;
+      const ttl = options?.ttl || this.VALIDATION_CACHE_TTL;
+      
+      await this.redis.setex(key, ttl, JSON.stringify(validationResult));
+      
+      if (process.env.NODE_ENV !== 'test') {
+        console.debug('Cached validation result by hash', { 
+          codeHash: codeHash.slice(0, 16),
+          ttl,
+          isValid: validationResult.isValid 
+        });
+      }
+    } catch (error) {
+      console.error('Error caching validation result:', error);
     }
   }
 

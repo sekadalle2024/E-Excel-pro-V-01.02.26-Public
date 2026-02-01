@@ -5,11 +5,11 @@
  */
 
 import { Router, Request, Response } from 'express';
-import { asyncHandler, logger } from '../middleware';
-import { CacheService } from '../services/CacheService';
+import { asyncHandler, logger } from '../middleware/index.js';
+import { SQLiteCacheService } from '../services/SQLiteCacheService.js';
 
 const router = Router();
-const cacheService = new CacheService();
+const cacheService = new SQLiteCacheService();
 
 /**
  * GET /api/health
@@ -23,14 +23,14 @@ router.get(
     const uptime = process.uptime();
     const memoryUsage = process.memoryUsage();
 
-    // Check Redis connection
-    let redisStatus = 'unknown';
+    // Check SQLite cache connection
+    let cacheStatus = 'unknown';
     try {
       await cacheService.ping();
-      redisStatus = 'connected';
+      cacheStatus = 'connected';
     } catch (error) {
-      redisStatus = 'disconnected';
-      logger.warn('Redis health check failed', { error });
+      cacheStatus = 'disconnected';
+      logger.warn('Cache health check failed', { error });
     }
 
     const health = {
@@ -46,14 +46,14 @@ router.get(
         rss: `${Math.round(memoryUsage.rss / 1024 / 1024)}MB`,
       },
       services: {
-        redis: redisStatus,
+        cache: cacheStatus,
       },
       version: process.env.npm_package_version || '1.0.0',
       nodeVersion: process.version,
     };
 
     // Return 503 if critical services are down
-    if (redisStatus === 'disconnected') {
+    if (cacheStatus === 'disconnected') {
       res.status(503).json({
         ...health,
         status: 'degraded',
@@ -78,12 +78,12 @@ router.get(
     let isReady = true;
     const checks: Record<string, boolean> = {};
 
-    // Check Redis
+    // Check Cache
     try {
       await cacheService.ping();
-      checks.redis = true;
+      checks.cache = true;
     } catch (error) {
-      checks.redis = false;
+      checks.cache = false;
       isReady = false;
     }
 

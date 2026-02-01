@@ -19,14 +19,16 @@ import {
   trustProxyMiddleware,
   sanitizeInput,
   requestSizeLimiter,
+  compressionMiddleware,
+  compressionHeaders,
   errorHandler,
   notFoundHandler,
   setupUnhandledRejectionHandler,
   setupUncaughtExceptionHandler,
   logger,
-} from './middleware';
-import { chatRoutes, healthRoutes, adminRoutes } from './routes';
-import { setupWebSocketHandlers } from './websocket';
+} from './middleware/index.js';
+import { chatRoutes, healthRoutes, adminRoutes } from './routes/index.js';
+import { setupWebSocketHandlers } from './websocket/index.js';
 
 // Load environment variables
 dotenv.config();
@@ -88,6 +90,10 @@ const io = new SocketIOServer(httpServer, {
 // Trust proxy (for rate limiting behind load balancer)
 app.use(trustProxyMiddleware);
 
+// Compression middleware (should be early in the chain)
+app.use(compressionMiddleware);
+app.use(compressionHeaders);
+
 // Security middleware
 app.use(helmetMiddleware);
 app.use(corsMiddleware);
@@ -113,7 +119,8 @@ app.use((req: Request, res: Response, next) => {
       method: req.method,
       path: req.path,
       status: res.statusCode,
-      duration: `${duration}ms`,
+      duration,
+      durationMs: `${duration}ms`,
       ip: req.ip,
       userAgent: req.get('user-agent'),
     });

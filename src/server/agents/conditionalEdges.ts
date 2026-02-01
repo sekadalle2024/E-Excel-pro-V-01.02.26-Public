@@ -8,7 +8,7 @@
 // Type declarations for Node.js globals
 declare const console: any;
 
-import { AgentState, WorkflowNode } from '../../shared/types/agent';
+import { AgentState, WorkflowNode } from '../../shared/types/agent.js';
 
 /**
  * Maximum number of retry attempts for code generation

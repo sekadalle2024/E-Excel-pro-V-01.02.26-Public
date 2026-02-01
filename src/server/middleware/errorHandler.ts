@@ -13,9 +13,9 @@ declare const console: any;
 declare const process: any;
 
 import { Request, Response, NextFunction } from 'express';
-import winston from 'winston';
-import { ErrorCode, getErrorMessage } from '../../shared/constants/errors';
-import { AuthenticatedRequest } from './auth';
+import { ErrorCode, getErrorMessage } from '../../shared/constants/errors.js';
+import { AuthenticatedRequest } from './auth.js';
+import { logger } from '../services/Logger.js';
 
 /**
  * Custom application error class
@@ -40,51 +40,6 @@ export class AppError extends Error {
 
     Error.captureStackTrace(this, this.constructor);
   }
-}
-
-/**
- * Configure Winston logger for error logging
- */
-const logger = winston.createLogger({
-  level: process.env.LOG_LEVEL || 'info',
-  format: winston.format.combine(
-    winston.format.timestamp(),
-    winston.format.errors({ stack: true }),
-    winston.format.json()
-  ),
-  defaultMeta: { service: 'ai-financial-modeler' },
-  transports: [
-    // Write all logs to console
-    new winston.transports.Console({
-      format: winston.format.combine(
-        winston.format.colorize(),
-        winston.format.simple()
-      ),
-    }),
-    // Write error logs to file
-    new winston.transports.File({
-      filename: 'logs/error.log',
-      level: 'error',
-      maxsize: 5242880, // 5MB
-      maxFiles: 5,
-    }),
-    // Write all logs to combined file
-    new winston.transports.File({
-      filename: 'logs/combined.log',
-      maxsize: 5242880, // 5MB
-      maxFiles: 5,
-    }),
-  ],
-});
-
-// Don't log to files in test environment
-if (process.env.NODE_ENV === 'test') {
-  logger.clear();
-  logger.add(
-    new winston.transports.Console({
-      silent: true,
-    })
-  );
 }
 
 /**
@@ -165,26 +120,23 @@ export function errorHandler(
 
   // Build error context for logging
   const errorContext = {
-    statusCode,
-    errorCode,
-    message,
-    path: req.path,
-    method: req.method,
     userId: authReq.user?.userId,
-    ip: req.ip,
-    userAgent: req.headers['user-agent'],
-    timestamp: new Date().toISOString(),
-    stack: error.stack,
-    details: error.details,
+    requestId: req.headers['x-request-id'] as string,
+    operation: `${req.method} ${req.path}`,
+    metadata: {
+      statusCode,
+      errorCode,
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+      details: error.details,
+    },
   };
 
   // Log error with appropriate level
   if (statusCode >= 500) {
-    logger.error('Server error', errorContext);
+    logger.error(message, error, errorContext);
   } else if (statusCode >= 400) {
-    logger.warn('Client error', errorContext);
-  } else {
-    logger.info('Error handled', errorContext);
+    logger.warn(message, errorContext);
   }
 
   // Build error response
@@ -266,10 +218,8 @@ export function notFoundHandler(
  */
 export function setupUnhandledRejectionHandler(): void {
   process.on('unhandledRejection', (reason: any, promise: Promise<any>) => {
-    logger.error('Unhandled Promise Rejection', {
-      reason: reason?.message || reason,
-      stack: reason?.stack,
-      promise,
+    logger.error('Unhandled Promise Rejection', reason, {
+      metadata: { promise: String(promise) },
     });
 
     // In production, you might want to exit the process
@@ -286,18 +236,10 @@ export function setupUnhandledRejectionHandler(): void {
  */
 export function setupUncaughtExceptionHandler(): void {
   process.on('uncaughtException', (error: Error) => {
-    logger.error('Uncaught Exception', {
-      message: error.message,
-      stack: error.stack,
-    });
+    logger.error('Uncaught Exception', error);
 
     // Exit process on uncaught exception
     console.error('Uncaught exception. Shutting down...');
     process.exit(1);
   });
 }
-
-/**
- * Export logger for use in other modules
- */
-export { logger };

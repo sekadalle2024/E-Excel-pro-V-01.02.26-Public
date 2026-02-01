@@ -50,6 +50,12 @@ certs/
 # Redis
 dump.rdb
 
+# SQLite Cache
+data/
+*.db
+*.db-shm
+*.db-wal
+
 # Temporary files
 tmp/
 temp/

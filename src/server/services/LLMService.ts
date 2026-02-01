@@ -14,10 +14,10 @@ declare const console: any;
 declare function setTimeout(callback: () => void, ms: number): any;
 
 import { GoogleGenerativeAI } from '@google/generative-ai';
-import { GoogleAIKeyRotator } from './GoogleAIKeyRotator';
-import { FinancialIntent } from '../../shared/types/financial';
-import { ChatMessage } from '../../shared/types/chat';
-import { FINANCIAL_AGENT_SYSTEM_PROMPT } from '../../shared/constants/prompts';
+import { GoogleAIKeyRotator } from './GoogleAIKeyRotator.js';
+import { FinancialIntent } from '../../shared/types/financial.js';
+import { ChatMessage } from '../../shared/types/chat.js';
+import { FINANCIAL_AGENT_SYSTEM_PROMPT } from '../../shared/constants/prompts.js';
 
 interface GenerateCodeOptions {
   userRequest: string;
@@ -281,7 +281,7 @@ Only return the JSON object, no additional text.`;
    * Get current key pool status for monitoring
    * @returns Key pool statistics
    */
-  public getKeyPoolStatus() {
+  public getKeyPoolStatus(): { stats: any; summary: any } {
     return {
       stats: this.keyRotator.getUsageStats(),
       summary: this.keyRotator.getPoolSummary(),

@@ -18,8 +18,61 @@ export default defineConfig(({ mode }) => {
         input: {
           taskpane: path.resolve(__dirname, 'src/taskpane/taskpane.html'),
         },
+        output: {
+          // Manual chunk splitting for better caching
+          manualChunks: (id) => {
+            // Vendor chunks
+            if (id.includes('node_modules')) {
+              // React and related libraries
+              if (id.includes('react') || id.includes('react-dom') || id.includes('react-window')) {
+                return 'vendor-react';
+              }
+              // Fluent UI components
+              if (id.includes('@fluentui')) {
+                return 'vendor-fluent';
+              }
+              // Chart libraries
+              if (id.includes('recharts') || id.includes('prismjs')) {
+                return 'vendor-viz';
+              }
+              // Socket.io and axios
+              if (id.includes('socket.io-client') || id.includes('axios')) {
+                return 'vendor-network';
+              }
+              // Other vendor code
+              return 'vendor-other';
+            }
+            
+            // Application chunks
+            if (id.includes('src/taskpane/components/Chat')) {
+              return 'app-chat';
+            }
+            if (id.includes('src/taskpane/components/Financial')) {
+              return 'app-financial';
+            }
+            if (id.includes('src/taskpane/services')) {
+              return 'app-services';
+            }
+          },
+          // Optimize chunk size
+          chunkFileNames: 'assets/[name]-[hash].js',
+          entryFileNames: 'assets/[name]-[hash].js',
+          assetFileNames: 'assets/[name]-[hash].[ext]',
+        },
       },
       sourcemap: mode === 'development',
+      // Optimize build
+      minify: mode === 'production' ? 'terser' : false,
+      terserOptions: mode === 'production' ? {
+        compress: {
+          drop_console: true, // Remove console.log in production
+          drop_debugger: true,
+        },
+      } : undefined,
+      // Set chunk size warning limit
+      chunkSizeWarningLimit: 1000, // 1000 KB
+      // Enable CSS code splitting
+      cssCodeSplit: true,
     },
     
     server: {

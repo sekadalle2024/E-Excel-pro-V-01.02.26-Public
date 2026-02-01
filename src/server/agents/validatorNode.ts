@@ -8,8 +8,8 @@
 // Type declarations for Node.js globals
 declare const console: any;
 
-import { AgentState } from '../../shared/types/agent';
-import { SecurityValidator } from '../services/SecurityValidator';
+import { AgentState } from '../../shared/types/agent.js';
+import { SecurityValidator } from '../services/SecurityValidator.js';
 
 /**
  * Validator node function

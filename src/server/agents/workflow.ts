@@ -15,18 +15,19 @@
 declare const console: any;
 
 import { StateGraph, END } from '@langchain/langgraph';
-import { AgentState } from '../../shared/types/agent';
-import { LLMService } from '../services/LLMService';
-import { SecurityValidator } from '../services/SecurityValidator';
+import { AgentState } from '../../shared/types/agent.js';
+import { LLMService } from '../services/LLMService.js';
+import { SecurityValidator } from '../services/SecurityValidator.js';
+import { logger } from '../services/Logger.js';
 
 // Import node functions
-import { analyzerNode } from './analyzerNode';
-import { codeGeneratorNode } from './codeGeneratorNode';
-import { validatorNode } from './validatorNode';
-import { optimizerNode } from './optimizerNode';
+import { analyzerNode } from './analyzerNode.js';
+import { codeGeneratorNode } from './codeGeneratorNode.js';
+import { validatorNode } from './validatorNode.js';
+import { optimizerNode } from './optimizerNode.js';
 
 // Import conditional edge logic
-import { shouldRetry } from './conditionalEdges';
+import { shouldRetry } from './conditionalEdges.js';
 
 /**
  * Create the Financial Agent workflow
@@ -148,30 +149,30 @@ export function createFinancialWorkflow(
   // Define edges between nodes
   
   // Set entry point
-  workflow.setEntryPoint('analyzer');
+  workflow.setEntryPoint('analyzer' as any);
 
   // Analyzer → Code Generator (always)
-  workflow.addEdge('analyzer', 'codeGenerator');
+  workflow.addEdge('analyzer' as any, 'codeGenerator' as any);
 
   // Code Generator → Validator (always)
-  workflow.addEdge('codeGenerator', 'validator');
+  workflow.addEdge('codeGenerator' as any, 'validator' as any);
 
   // Validator → Conditional routing based on validation result
   workflow.addConditionalEdges(
-    'validator',
+    'validator' as any,
     shouldRetry,
     {
-      optimizer: 'optimizer',
-      codeGenerator: 'codeGenerator',
-      error: 'error_handler',
-    }
+      optimizer: 'optimizer' as any,
+      codeGenerator: 'codeGenerator' as any,
+      error: 'error_handler' as any,
+    } as any
   );
 
   // Optimizer → END (workflow complete)
-  workflow.addEdge('optimizer', END);
+  workflow.addEdge('optimizer' as any, END);
 
   // Error handler → END
-  workflow.addEdge('error_handler', END);
+  workflow.addEdge('error_handler' as any, END);
 
   // Compile the workflow
   const compiledWorkflow = workflow.compile();
@@ -206,7 +207,11 @@ export async function executeWorkflow(
   console.log('[Workflow] Starting workflow execution for request:', userRequest);
 
   try {
-    const result = await workflow.invoke(initialState);
+    const result = await logger.measureAsync(
+      'langgraph_workflow',
+      async () => await workflow.invoke(initialState),
+      { operation: 'workflow_execution' }
+    );
     
     console.log('[Workflow] Workflow completed successfully', {
       hasOptimizedCode: !!result.optimizedCode,

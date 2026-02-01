@@ -8,9 +8,9 @@ export {
   optionalAuthenticateJWT,
   requirePermissions,
   generateToken,
-} from './auth';
+} from './auth.js';
 
-export type { JWTPayload, AuthenticatedRequest } from './auth';
+export type { JWTPayload, AuthenticatedRequest } from './auth.js';
 
 export {
   userRateLimiter,
@@ -18,7 +18,7 @@ export {
   globalRateLimiter,
   authRateLimiter,
   createRateLimiter,
-} from './rateLimit';
+} from './rateLimit.js';
 
 export {
   errorHandler,
@@ -27,8 +27,10 @@ export {
   setupUnhandledRejectionHandler,
   setupUncaughtExceptionHandler,
   AppError,
-  logger,
-} from './errorHandler';
+} from './errorHandler.js';
+
+// Re-export logger from Logger service
+export { logger } from '../services/Logger.js';
 
 export {
   helmetMiddleware,
@@ -37,4 +39,9 @@ export {
   trustProxyMiddleware,
   sanitizeInput,
   requestSizeLimiter,
-} from './security';
+} from './security.js';
+
+export {
+  compressionMiddleware,
+  compressionHeaders,
+} from './compression.js';

@@ -3,9 +3,9 @@
  * Central export point for all API routes
  */
 
-import chatRoutes from './chat';
-import healthRoutes from './health';
-import adminRoutes from './admin';
+import chatRoutes from './chat.js';
+import healthRoutes from './health.js';
+import adminRoutes from './admin.js';
 
 export {
   chatRoutes,

@@ -6,9 +6,11 @@
  */
 
 import { Router, Request, Response } from 'express';
-import { asyncHandler, authenticateJWT, requirePermissions, AuthenticatedRequest } from '../middleware';
-import { LLMService } from '../services/LLMService';
-import { CacheService } from '../services/CacheService';
+import { asyncHandler, authenticateJWT, requirePermissions, AuthenticatedRequest } from '../middleware/index.js';
+import { LLMService } from '../services/LLMService.js';
+import { SQLiteCacheService } from '../services/SQLiteCacheService.js';
+import { RequestDeduplicator } from '../services/RequestDeduplicator.js';
+import { logger } from '../services/Logger.js';
 
 const router = Router();
 
@@ -22,11 +24,15 @@ const GOOGLE_AI_KEYS = [
   process.env.GOOGLE_AI_KEY_6,
   process.env.GOOGLE_AI_KEY_7,
   process.env.GOOGLE_AI_KEY_8,
+  process.env.GOOGLE_AI_KEY_9,
+  process.env.GOOGLE_AI_KEY_10,
+  process.env.GOOGLE_AI_KEY_11,
 ].filter((key): key is string => !!key);
 
 // Initialize services
 const llmService = new LLMService(GOOGLE_AI_KEYS);
-const cacheService = new CacheService();
+const cacheService = new SQLiteCacheService();
+const requestDeduplicator = new RequestDeduplicator();
 
 /**
  * GET /api/admin/key-pool-status
@@ -159,6 +165,118 @@ router.get(
 );
 
 /**
+ * GET /api/admin/performance
+ * 
+ * Get performance statistics for all operations
+ * Requires admin permission
+ * 
+ * Requirements: 12.1, 12.2, 12.3, 12.4, 12.5
+ */
+router.get(
+  '/performance',
+  authenticateJWT,
+  requirePermissions(['admin']),
+  asyncHandler(async (_req: Request, res: Response) => {
+    const allStats = logger.getAllPerformanceStats();
+
+    // Calculate performance health
+    const performanceHealth = calculatePerformanceHealth(allStats);
+
+    res.json({
+      timestamp: new Date().toISOString(),
+      operations: allStats,
+      health: performanceHealth,
+      thresholds: {
+        langgraph_workflow: { target: 2000, unit: 'ms' },
+        excel_execution: { target: 500, unit: 'ms' },
+        websocket_message: { target: 100, unit: 'ms' },
+        llm_generation: { target: 3000, unit: 'ms' },
+        cache_operation: { target: 50, unit: 'ms' },
+      },
+    });
+  })
+);
+
+/**
+ * GET /api/admin/performance/:operation
+ * 
+ * Get performance statistics for a specific operation
+ * Requires admin permission
+ */
+router.get(
+  '/performance/:operation',
+  authenticateJWT,
+  requirePermissions(['admin']),
+  asyncHandler(async (req: Request, res: Response) => {
+    const { operation } = req.params;
+    const stats = logger.getPerformanceStats(operation);
+
+    if (!stats) {
+      res.status(404).json({
+        error: 'Operation not found',
+        message: `No performance data available for operation: ${operation}`,
+        timestamp: new Date().toISOString(),
+      });
+      return;
+    }
+
+    res.json({
+      timestamp: new Date().toISOString(),
+      operation,
+      statistics: stats,
+    });
+  })
+);
+
+/**
+ * POST /api/admin/performance/clear
+ * 
+ * Clear performance metrics history
+ * Requires admin permission
+ */
+router.post(
+  '/performance/clear',
+  authenticateJWT,
+  requirePermissions(['admin']),
+  asyncHandler(async (_req: Request, res: Response) => {
+    logger.clearMetrics();
+
+    res.json({
+      success: true,
+      message: 'Performance metrics cleared',
+      timestamp: new Date().toISOString(),
+    });
+  })
+);
+
+/**
+ * GET /api/admin/deduplication-stats
+ * 
+ * Get request deduplication statistics
+ * Shows how many requests are being deduplicated
+ * Requires admin permission
+ */
+router.get(
+  '/deduplication-stats',
+  authenticateJWT,
+  requirePermissions(['admin']),
+  asyncHandler(async (_req: Request, res: Response) => {
+    const stats = requestDeduplicator.getStats();
+
+    res.json({
+      timestamp: new Date().toISOString(),
+      deduplication: stats,
+      efficiency: {
+        savedRequests: stats.totalWaiters,
+        description: stats.totalWaiters > 0 
+          ? `${stats.totalWaiters} duplicate requests avoided`
+          : 'No duplicate requests detected',
+      },
+    });
+  })
+);
+
+/**
  * Generate recommendations based on key pool status
  */
 function generateRecommendations(stats: Record<string, any>, utilizationPercent: number): string[] {
@@ -190,6 +308,66 @@ function generateRecommendations(stats: Record<string, any>, utilizationPercent:
   }
 
   return recommendations;
+}
+
+/**
+ * Calculate performance health based on statistics
+ */
+function calculatePerformanceHealth(allStats: Record<string, any>): {
+  status: 'healthy' | 'degraded' | 'critical';
+  issues: string[];
+  score: number;
+} {
+  const issues: string[] = [];
+  let healthScore = 100;
+
+  const thresholds: Record<string, number> = {
+    langgraph_workflow: 2000,
+    excel_execution: 500,
+    websocket_message: 100,
+    llm_generation: 3000,
+    cache_operation: 50,
+  };
+
+  for (const [operation, stats] of Object.entries(allStats)) {
+    if (!stats) continue;
+
+    const threshold = thresholds[operation];
+    if (!threshold) continue;
+
+    const p95 = (stats as any).p95;
+    const p99 = (stats as any).p99;
+
+    // Check p95 performance
+    if (p95 > threshold * 1.5) {
+      issues.push(`${operation}: p95 latency (${p95}ms) exceeds threshold by 50%`);
+      healthScore -= 15;
+    } else if (p95 > threshold) {
+      issues.push(`${operation}: p95 latency (${p95}ms) exceeds target (${threshold}ms)`);
+      healthScore -= 10;
+    }
+
+    // Check p99 performance
+    if (p99 > threshold * 2) {
+      issues.push(`${operation}: p99 latency (${p99}ms) critically high`);
+      healthScore -= 10;
+    }
+  }
+
+  let status: 'healthy' | 'degraded' | 'critical';
+  if (healthScore >= 80) {
+    status = 'healthy';
+  } else if (healthScore >= 50) {
+    status = 'degraded';
+  } else {
+    status = 'critical';
+  }
+
+  return {
+    status,
+    issues,
+    score: Math.max(0, healthScore),
+  };
 }
 
 export default router;

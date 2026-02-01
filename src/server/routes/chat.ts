@@ -7,10 +7,11 @@
 
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
-import { LLMService } from '../services/LLMService';
-import { SecurityValidator } from '../services/SecurityValidator';
-import { CacheService } from '../services/CacheService';
-import { createFinancialWorkflow, streamWorkflow } from '../agents/workflow';
+import { LLMService } from '../services/LLMService.js';
+import { SecurityValidator } from '../services/SecurityValidator.js';
+import { SQLiteCacheService } from '../services/SQLiteCacheService.js';
+import { RequestDeduplicator } from '../services/RequestDeduplicator.js';
+import { createFinancialWorkflow, streamWorkflow } from '../agents/workflow.js';
 import { 
   asyncHandler, 
   AppError, 
@@ -18,8 +19,8 @@ import {
   authenticateJWT,
   userRateLimiter,
   AuthenticatedRequest,
-} from '../middleware';
-import { AgentState } from '../../shared/types/agent';
+} from '../middleware/index.js';
+import { AgentState } from '../../shared/types/agent.js';
 
 const router = Router();
 
@@ -33,12 +34,16 @@ const GOOGLE_AI_KEYS = [
   process.env.GOOGLE_AI_KEY_6,
   process.env.GOOGLE_AI_KEY_7,
   process.env.GOOGLE_AI_KEY_8,
+  process.env.GOOGLE_AI_KEY_9,
+  process.env.GOOGLE_AI_KEY_10,
+  process.env.GOOGLE_AI_KEY_11,
 ].filter((key): key is string => !!key);
 
 // Initialize services
 const llmService = new LLMService(GOOGLE_AI_KEYS);
 const securityValidator = new SecurityValidator();
-const cacheService = new CacheService();
+const cacheService = new SQLiteCacheService();
+const requestDeduplicator = new RequestDeduplicator();
 
 // Create workflow instance
 const workflow = createFinancialWorkflow(llmService, securityValidator);
@@ -88,6 +93,9 @@ router.post(
       contentLength: message.content.length,
     });
 
+    // Generate deduplication key based on content and context
+    const deduplicationKey = `${message.conversationId}:${message.content}:${JSON.stringify(context)}`;
+
     // Check cache for similar requests
     const cacheKey = `chat:${message.conversationId}:${message.content}`;
     const cachedResponse = await cacheService.getCachedResponse(cacheKey);
@@ -114,23 +122,29 @@ router.post(
     };
 
     try {
-      // Execute workflow with streaming
-      const finalState = await streamWorkflow(
-        workflow,
-        message.content,
-        context,
-        (nodeName: string, nodeState: Partial<AgentState>) => {
-          // Send progress updates
-          sendEvent('progress', {
-            node: nodeName,
-            timestamp: new Date().toISOString(),
-            state: {
-              hasIntent: !!nodeState.financialIntent,
-              hasCode: !!nodeState.generatedCode,
-              isValid: nodeState.validationResult?.isValid,
-              retryCount: nodeState.retryCount,
-            },
-          });
+      // Use request deduplication to prevent redundant processing
+      const finalState = await requestDeduplicator.deduplicate(
+        deduplicationKey,
+        async () => {
+          // Execute workflow with streaming
+          return await streamWorkflow(
+            workflow,
+            message.content,
+            context,
+            (nodeName: string, nodeState: Partial<AgentState>) => {
+              // Send progress updates
+              sendEvent('progress', {
+                node: nodeName,
+                timestamp: new Date().toISOString(),
+                state: {
+                  hasIntent: !!nodeState.financialIntent,
+                  hasCode: !!nodeState.generatedCode,
+                  isValid: nodeState.validationResult?.isValid,
+                  retryCount: nodeState.retryCount,
+                },
+              });
+            }
+          );
         }
       );
 
@@ -173,11 +187,13 @@ router.post(
       });
 
     } catch (error: any) {
-      logger.error('Chat request failed', {
+      logger.error('Chat request failed', error, {
         userId: authReq.user?.userId,
         conversationId: message.conversationId,
-        error: error.message,
-        stack: error.stack,
+        metadata: {
+          errorMessage: error.message,
+          stack: error.stack,
+        },
       });
 
       sendEvent('error', {
@@ -206,24 +222,29 @@ router.post(
       throw new AppError('VALIDATION_ERROR', 'Code is required', 400);
     }
 
-    // Check cache
-    const cacheKey = `validation:${code}`;
-    const cachedResult = await cacheService.getCachedValidation(cacheKey);
+    // Check cache first
+    const cachedResult = await cacheService.getCachedValidation(code);
 
     if (cachedResult) {
       res.json({
         success: true,
         cached: true,
-        validation: JSON.parse(cachedResult),
+        validation: cachedResult,
       });
       return;
     }
 
-    // Validate code
-    const validationResult = securityValidator.validate(code);
+    // Use request deduplication for validation
+    const validationResult = await requestDeduplicator.deduplicate(
+      `validation:${code}`,
+      async () => {
+        // Validate code
+        return securityValidator.validate(code);
+      }
+    );
 
     // Cache result
-    await cacheService.cacheValidation(cacheKey, JSON.stringify(validationResult), { ttl: 86400 });
+    await cacheService.cacheValidation(code, validationResult, { ttl: 86400 });
 
     res.json({
       success: true,

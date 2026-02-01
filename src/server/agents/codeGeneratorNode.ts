@@ -8,8 +8,8 @@
 // Type declarations for Node.js globals
 declare const console: any;
 
-import { AgentState } from '../../shared/types/agent';
-import { LLMService } from '../services/LLMService';
+import { AgentState } from '../../shared/types/agent.js';
+import { LLMService } from '../services/LLMService.js';
 
 /**
  * Code Generator node function

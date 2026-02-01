@@ -9,9 +9,9 @@
  * 5. Follows Office.js best practices
  */
 
-import { ValidationResult, ValidationError, ValidationWarning } from '../../shared/types/agent';
-import { FORBIDDEN_PATTERNS, SECURITY_LIMITS, ALLOWED_APIS } from '../../shared/constants/security';
-import { ErrorCode } from '../../shared/constants/errors';
+import { ValidationResult, ValidationError, ValidationWarning } from '../../shared/types/agent.js';
+import { FORBIDDEN_PATTERNS, SECURITY_LIMITS, ALLOWED_APIS } from '../../shared/constants/security.js';
+import { ErrorCode } from '../../shared/constants/errors.js';
 
 export class SecurityValidator {
   /**

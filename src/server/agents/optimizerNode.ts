@@ -8,7 +8,7 @@
 // Type declarations for Node.js globals
 declare const console: any;
 
-import { AgentState } from '../../shared/types/agent';
+import { AgentState } from '../../shared/types/agent.js';
 
 /**
  * Optimizer node function

@@ -5,7 +5,7 @@
  * These utilities generate Excel formula strings that can be inserted into cells.
  */
 
-import type { FinancialMetrics, DCFModel, ScenarioDefinition } from '../types/financial';
+import type { FinancialMetrics, DCFModel } from '../types/financial';
 
 /**
  * Generate Excel XNPV formula for Net Present Value calculation
